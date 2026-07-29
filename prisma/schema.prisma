@@ -1,0 +1,304 @@
+// Prisma schema for AFD MILANO
+// Based on cahier des charges technique v1.0 — July 2026
+
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+  MANAGER
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum ShippingStatus {
+  NOT_SHIPPED
+  READY
+  SHIPPED
+  IN_TRANSIT
+  DELIVERED
+  RETURNED
+}
+
+enum LoyaltyTier {
+  MEMBER
+  AMBASSADOR
+  VIP
+  PLATINUM
+}
+
+model User {
+  id            String      @id @default(cuid())
+  email         String      @unique
+  passwordHash  String      @map("password_hash")
+  firstName     String      @map("first_name")
+  lastName      String      @map("last_name")
+  phone         String?
+  role          UserRole    @default(CUSTOMER)
+  emailVerified DateTime?   @map("email_verified")
+  isActive      Boolean     @default(true) @map("is_active")
+  loyaltyPoints Int         @default(0) @map("loyalty_points")
+  loyaltyTier   LoyaltyTier @default(MEMBER) @map("loyalty_tier")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  lastLogin     DateTime?   @map("last_login")
+
+  addresses Address[]
+  orders    Order[]
+  reviews   Review[]
+  wishlist  WishlistItem[]
+  cart      Cart?
+
+  @@map("users")
+}
+
+model Address {
+  id           String  @id @default(cuid())
+  userId       String  @map("user_id")
+  firstName    String  @map("first_name")
+  lastName     String  @map("last_name")
+  company      String?
+  addressLine1 String  @map("address_line1")
+  addressLine2 String? @map("address_line2")
+  city         String
+  postalCode   String  @map("postal_code")
+  country      String  @default("FR")
+  phone        String?
+  isDefault    Boolean @default(false) @map("is_default")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("addresses")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  imageUrl    String?   @map("image_url")
+  sortOrder   Int       @default(0) @map("sort_order")
+  isActive    Boolean   @default(true) @map("is_active")
+  parentId    String?   @map("parent_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  description      String   @db.Text
+  shortDescription String?  @map("short_description") @db.Text
+  price            Decimal  @db.Decimal(10, 2)
+  comparePrice     Decimal? @map("compare_price") @db.Decimal(10, 2)
+  costPrice        Decimal? @map("cost_price") @db.Decimal(10, 2)
+  sku              String   @unique
+  barcode          String?
+  weight           Decimal? @db.Decimal(8, 2)
+  isActive         Boolean  @default(true) @map("is_active")
+  isFeatured       Boolean  @default(false) @map("is_featured")
+  stockQuantity    Int      @default(0) @map("stock_quantity")
+  lowStockAlert    Int      @default(5) @map("low_stock_alert")
+  categoryId       String   @map("category_id")
+  brand            String?
+  material         String?
+  careInstructions String?  @map("care_instructions") @db.Text
+  sizeGuide        Json?    @map("size_guide")
+  metaTitle        String?  @map("meta_title")
+  metaDescription  String?  @map("meta_description") @db.Text
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  category   Category        @relation(fields: [categoryId], references: [id])
+  images     ProductImage[]
+  sizes      ProductSize[]
+  orderItems OrderItem[]
+  reviews    Review[]
+  wishlist   WishlistItem[]
+  cartItems  CartItem[]
+
+  @@map("products")
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String  @map("product_id")
+  url       String
+  altText   String? @map("alt_text")
+  sortOrder Int     @default(0) @map("sort_order")
+  isPrimary Boolean @default(false) @map("is_primary")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_images")
+}
+
+model ProductSize {
+  id        String  @id @default(cuid())
+  productId String  @map("product_id")
+  size      String
+  stockQty  Int     @default(0) @map("stock_qty")
+  isActive  Boolean @default(true) @map("is_active")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, size])
+  @@map("product_sizes")
+}
+
+model Cart {
+  id        String   @id @default(cuid())
+  userId    String?  @unique @map("user_id")
+  sessionId String?  @unique @map("session_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  expiresAt DateTime @map("expires_at")
+
+  user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String   @map("cart_id")
+  productId String   @map("product_id")
+  quantity  Int      @default(1)
+  size      String
+  addedAt   DateTime @default(now()) @map("added_at")
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId, size])
+  @@map("cart_items")
+}
+
+model Order {
+  id                     String         @id @default(cuid())
+  userId                 String?        @map("user_id")
+  orderNumber            String         @unique @map("order_number")
+  status                 OrderStatus    @default(PENDING)
+  paymentStatus          PaymentStatus  @default(PENDING) @map("payment_status")
+  shippingStatus         ShippingStatus @default(NOT_SHIPPED) @map("shipping_status")
+  subtotal               Decimal        @db.Decimal(10, 2)
+  shippingCost           Decimal        @default(0) @map("shipping_cost") @db.Decimal(10, 2)
+  taxAmount              Decimal        @default(0) @map("tax_amount") @db.Decimal(10, 2)
+  discountAmount         Decimal        @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  totalAmount            Decimal        @map("total_amount") @db.Decimal(10, 2)
+  currency               String         @default("EUR")
+  shippingAddress        Json           @map("shipping_address")
+  billingAddress         Json           @map("billing_address")
+  stripePaymentIntentId  String?        @map("stripe_payment_intent_id")
+  trackingNumber         String?        @map("tracking_number")
+  notes                  String?        @db.Text
+  createdAt              DateTime       @default(now()) @map("created_at")
+  updatedAt              DateTime       @updatedAt @map("updated_at")
+
+  user  User?       @relation(fields: [userId], references: [id])
+  items OrderItem[]
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id         String  @id @default(cuid())
+  orderId    String  @map("order_id")
+  productId  String  @map("product_id")
+  quantity   Int
+  unitPrice  Decimal @map("unit_price") @db.Decimal(10, 2)
+  totalPrice Decimal @map("total_price") @db.Decimal(10, 2)
+  size       String
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Review {
+  id            String   @id @default(cuid())
+  productId     String   @map("product_id")
+  userId        String   @map("user_id")
+  rating        Int
+  title         String?
+  content       String   @db.Text
+  isVerified    Boolean  @default(false) @map("is_verified")
+  images        Json?
+  helpfulCount  Int      @default(0) @map("helpful_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("reviews")
+}
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  productId String   @map("product_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@map("wishlist_items")
+}
+
+model Newsletter {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  firstName      String?   @map("first_name")
+  isSubscribed   Boolean   @default(true) @map("is_subscribed")
+  source         String?
+  subscribedAt   DateTime  @default(now()) @map("subscribed_at")
+  unsubscribedAt DateTime? @map("unsubscribed_at")
+
+  @@map("newsletters")
+}
+
+model SizeGuide {
+  id           String   @id @default(cuid())
+  category     String
+  name         String
+  measurements Json
+  chart        Json
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("size_guides")
+}
